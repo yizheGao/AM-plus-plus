@@ -7,6 +7,8 @@ data class ModuleSettings(
     val dualPaneEnabled: Boolean = true,
     /** Hide only the status bar while the tablet dual-pane player is expanded. */
     val dualPaneHideStatusBarEnabled: Boolean = false,
+    /** Hide lyric lines whose playback window has already passed (tablet dual pane). */
+    val dualPaneHidePlayedLyricsEnabled: Boolean = false,
     /** Legacy storage key; Editorial Video suppression now follows dualPaneEnabled. */
     val disableEditorialVideoOnTablet: Boolean = true,
     val phoneLiquidGlassEnabled: Boolean = false,

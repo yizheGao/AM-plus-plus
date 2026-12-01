@@ -7,7 +7,11 @@ import java.util.IdentityHashMap
 import kotlin.math.max
 
 /** Has no ticker of its own: the view session owns dirty work and all animation frames. */
-internal class LyricBlurViewRenderer(private val effects: LyricBlurEffectOwner) : AutoCloseable {
+internal class LyricBlurViewRenderer(
+    private val effects: LyricBlurEffectOwner,
+    /** Branch addition: hide rows whose playback window has already passed. */
+    private val hideSungLines: () -> Boolean = { false },
+) : AutoCloseable {
     private data class Key(val document: Long, val kind: LyricRowKind, val nativeId: Int?)
     private data class Logical(val row: LyricRowSnapshot, var animation: LyricBlurRenderState)
     private data class Bound(val key: Key, val generation: Long, val lease: Any = Any(), var acquired: Boolean = false)
@@ -15,6 +19,8 @@ internal class LyricBlurViewRenderer(private val effects: LyricBlurEffectOwner) 
     private val bound = IdentityHashMap<View, Bound>()
     private var clipping: LyricBlurClippingLease? = null
     private val rect = RectF()
+    private var currentOrdinal: Int? = null
+    private val hiddenByUs = java.util.Collections.newSetFromMap(IdentityHashMap<View, Boolean>())
     var unavailableBaselines: Int = 0
         private set
 
@@ -23,6 +29,7 @@ internal class LyricBlurViewRenderer(private val effects: LyricBlurEffectOwner) 
     fun clippingChanged(): Boolean = clipping?.needsUpdate() == true
 
     fun detach(view: View) {
+        if (hiddenByUs.remove(view)) view.alpha = 1f
         bound.remove(view)?.let { effects.release(view, it.lease) }
         if (bound.isEmpty()) releaseClipping()
     }
@@ -40,6 +47,7 @@ internal class LyricBlurViewRenderer(private val effects: LyricBlurEffectOwner) 
     }
 
     fun update(state: LyricBlurState, rows: List<LyricBlurBoundRow>, offsetPx: Int, nowMs: Long) {
+        currentOrdinal = state.display?.displayedLineIds?.mapNotNull(state.ordinals::get)?.minOrNull()
         val live = rows.mapTo(HashSet()) { it.view }
         bound.keys.filterNot(live::contains).toList().forEach(::detach)
         val all = LinkedHashMap<Key, LyricRowSnapshot>()
@@ -83,10 +91,28 @@ internal class LyricBlurViewRenderer(private val effects: LyricBlurEffectOwner) 
                 blurred = true
             }
             effects.apply(view, binding.lease, quantized)
+            applySungVisibility(view, row)
             running = running || animation.running(nowMs)
         }
         if (!blurred) releaseClipping()
         return running
+    }
+
+    /** Sung rows fade out of the list once their window is behind the current line. */
+    private fun applySungVisibility(view: View, row: Logical) {
+        if (!hideSungLines()) {
+            if (hiddenByUs.remove(view)) view.alpha = 1f
+            return
+        }
+        val ordinal = row.row.lyricOrdinal
+        val limit = currentOrdinal
+        val sung = ordinal != null && limit != null && ordinal < limit
+        if (sung) {
+            if (view.alpha != 0f) view.alpha = 0f
+            hiddenByUs.add(view)
+        } else if (hiddenByUs.remove(view)) {
+            view.alpha = 1f
+        }
     }
 
     private fun allowRowOverflow(recycler: ViewGroup) {

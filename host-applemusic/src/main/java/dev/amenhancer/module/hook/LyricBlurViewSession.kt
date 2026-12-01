@@ -30,7 +30,10 @@ internal class LyricBlurViewSession(
     private val rootRef = WeakReference(root)
     private val handler = Handler(Looper.getMainLooper())
     private val choreographer = Choreographer.getInstance()
-    private val renderer = LyricBlurViewRenderer(effects)
+    private val renderer = LyricBlurViewRenderer(effects) {
+        runCatching { dev.amenhancer.module.config.TargetConfigClient.currentSettings() }
+            .getOrNull()?.dualPaneHidePlayedLyricsEnabled == true
+    }
     private val diagnostics = LyricBlurDiagnostics(contract.profile.id)
     private var state = LyricBlurState(LyricBlurEpoch(viewGeneration))
     @Volatile var epoch: LyricBlurEpoch = state.epoch
