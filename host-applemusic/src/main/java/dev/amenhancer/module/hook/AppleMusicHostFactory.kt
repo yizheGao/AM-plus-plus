@@ -101,6 +101,8 @@ object AppleMusicHostFactory {
         autoLyricsRuntime: AutoLyricsRuntime? = null,
         onOpenLyricsMenu: (Activity) -> Unit = {},
     ): TargetAdaptation {
+        // Branch addition: keep the translations control next to the lyrics button in landscape.
+        PlayerLyricsButtonsOrder.install(application)
         val build = targetBuild(application)
         val profile = checkNotNull(dev.amenhancer.host.applemusic.AppleMusicHostProfiles.find(build.packageName, build.versionName, build.versionCode))
         check(profile.family in setOf("legacy-activity", "fragment-content")) {
