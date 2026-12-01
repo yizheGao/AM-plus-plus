@@ -104,6 +104,8 @@ class OrdinarySettingsWritePolicyTest {
             mapOf(
                 "dual_pane_enabled" to false,
                 "dual_pane_hide_status_bar_enabled" to false,
+                "dual_pane_hide_played_lyrics" to false,
+                "lyric_auto_return_enabled" to true,
                 "disable_editorial_video_on_tablet" to false,
                 "phone_liquid_glass_enabled" to true,
                 "glass_adaptive_foreground_enabled" to false,

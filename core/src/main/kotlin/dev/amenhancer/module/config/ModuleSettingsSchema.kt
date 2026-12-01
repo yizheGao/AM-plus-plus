@@ -22,6 +22,7 @@ object ModuleSettingsSchema {
         dualPaneEnabled = values.boolean(KEY_DUAL_PANE, default = true),
         dualPaneHideStatusBarEnabled = values.boolean(KEY_DUAL_PANE_HIDE_STATUS_BAR, default = false),
         dualPaneHidePlayedLyricsEnabled = values.boolean(KEY_DUAL_PANE_HIDE_PLAYED_LYRICS, default = false),
+        lyricAutoReturnEnabled = values.boolean(KEY_LYRIC_AUTO_RETURN, default = true),
         disableEditorialVideoOnTablet = values.boolean(
             KEY_DISABLE_EDITORIAL_VIDEO_ON_TABLET,
             default = true,
@@ -142,6 +143,7 @@ object ModuleSettingsSchema {
             KEY_DUAL_PANE to settings.dualPaneEnabled,
             KEY_DUAL_PANE_HIDE_STATUS_BAR to settings.dualPaneHideStatusBarEnabled,
             KEY_DUAL_PANE_HIDE_PLAYED_LYRICS to settings.dualPaneHidePlayedLyricsEnabled,
+            KEY_LYRIC_AUTO_RETURN to settings.lyricAutoReturnEnabled,
             KEY_DISABLE_EDITORIAL_VIDEO_ON_TABLET to settings.disableEditorialVideoOnTablet,
             KEY_PHONE_LIQUID_GLASS to settings.phoneLiquidGlassEnabled,
             KEY_GLASS_ADAPTIVE_FOREGROUND to settings.glassAdaptiveForegroundEnabled,
@@ -401,6 +403,8 @@ object ModuleSettingsSchema {
     private val settingKeys = setOf(
         KEY_DUAL_PANE,
         KEY_DUAL_PANE_HIDE_STATUS_BAR,
+        KEY_DUAL_PANE_HIDE_PLAYED_LYRICS,
+        KEY_LYRIC_AUTO_RETURN,
         KEY_DISABLE_EDITORIAL_VIDEO_ON_TABLET,
         KEY_PHONE_LIQUID_GLASS,
         KEY_GLASS_ADAPTIVE_FOREGROUND,
@@ -456,6 +460,7 @@ object ModuleSettingsSchema {
     private const val KEY_DUAL_PANE = "dual_pane_enabled"
     private const val KEY_DUAL_PANE_HIDE_STATUS_BAR = "dual_pane_hide_status_bar_enabled"
     private const val KEY_DUAL_PANE_HIDE_PLAYED_LYRICS = "dual_pane_hide_played_lyrics"
+    private const val KEY_LYRIC_AUTO_RETURN = "lyric_auto_return_enabled"
     private const val KEY_DISABLE_EDITORIAL_VIDEO_ON_TABLET =
         "disable_editorial_video_on_tablet"
     private const val KEY_PHONE_LIQUID_GLASS = "phone_liquid_glass_enabled"

@@ -634,6 +634,10 @@ private fun EmbeddedSettingsHost.EmbeddedSettingsCategory(
                     ModuleText.DUAL_PANE_HIDE_PLAYED_LYRICS, ModuleText.DUAL_PANE_HIDE_PLAYED_LYRICS_SUMMARY,
                     settings.dualPaneHidePlayedLyricsEnabled, EmbeddedSvgIcon.LyricsBlur,
                 ) { value -> onEdit { it.copy(dualPaneHidePlayedLyricsEnabled = value) } }
+                Setting(
+                    ModuleText.LYRIC_AUTO_RETURN, ModuleText.LYRIC_AUTO_RETURN_SUMMARY,
+                    settings.lyricAutoReturnEnabled, EmbeddedSvgIcon.LyricsBlur,
+                ) { value -> onEdit { it.copy(lyricAutoReturnEnabled = value) } }
                 Setting(ModuleText.LIQUID_GLASS_NAVIGATION, ModuleText.SHORT_GLASS_SUMMARY,
                     settings.phoneLiquidGlassEnabled, EmbeddedSvgIcon.Glass) { value -> onEdit { it.copy(phoneLiquidGlassEnabled = value) } }
                 if (!settings.phoneLiquidGlassEnabled) {
@@ -776,6 +780,7 @@ private fun EmbeddedSettingsHost.showEmbeddedPageDetails(activity: Activity, pag
             ModuleText.TABLET_DUAL_PANE to ModuleText.TABLET_DUAL_PANE_SUMMARY,
             ModuleText.TABLET_DUAL_PANE_HIDE_STATUS_BAR to ModuleText.TABLET_DUAL_PANE_HIDE_STATUS_BAR_SUMMARY,
             ModuleText.DUAL_PANE_HIDE_PLAYED_LYRICS to ModuleText.DUAL_PANE_HIDE_PLAYED_LYRICS_SUMMARY,
+            ModuleText.LYRIC_AUTO_RETURN to ModuleText.LYRIC_AUTO_RETURN_SUMMARY,
             ModuleText.LIQUID_GLASS_NAVIGATION to ModuleText.LIQUID_GLASS_NAVIGATION_SUMMARY,
             ModuleText.TABLET_BOTTOM_BAR_FIX to ModuleText.TABLET_BOTTOM_BAR_FIX_SUMMARY,
             ModuleText.BOTTOM_BAR_COLLAPSE to ModuleText.BOTTOM_BAR_COLLAPSE_SUMMARY,

@@ -26,6 +26,10 @@ internal class LyricBlurViewRenderer(
 
     fun owns(view: View): Boolean = bound.containsKey(view)
 
+    /** View currently bound to a native lyric line, used by the auto-return scroll. */
+    fun viewOfLine(lineId: Int): View? =
+        bound.entries.firstOrNull { it.value.key.nativeId == lineId }?.key
+
     fun clippingChanged(): Boolean = clipping?.needsUpdate() == true
 
     fun detach(view: View) {

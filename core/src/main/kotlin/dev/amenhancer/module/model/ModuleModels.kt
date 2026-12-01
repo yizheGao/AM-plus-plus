@@ -9,6 +9,8 @@ data class ModuleSettings(
     val dualPaneHideStatusBarEnabled: Boolean = false,
     /** Hide lyric lines whose playback window has already passed (tablet dual pane). */
     val dualPaneHidePlayedLyricsEnabled: Boolean = false,
+    /** Scroll the lyric list back to the current line after the user browses away. */
+    val lyricAutoReturnEnabled: Boolean = true,
     /** Legacy storage key; Editorial Video suppression now follows dualPaneEnabled. */
     val disableEditorialVideoOnTablet: Boolean = true,
     val phoneLiquidGlassEnabled: Boolean = false,

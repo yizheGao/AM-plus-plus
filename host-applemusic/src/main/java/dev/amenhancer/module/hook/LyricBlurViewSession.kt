@@ -55,6 +55,21 @@ internal class LyricBlurViewSession(
     private var geometry: List<Float> = emptyList()
     private var instrumentalVisible = false
     private var lastNativePosition: Long? = null
+    // Auto return (AMLL-style): the list snaps back on the next line change, with an idle floor.
+    private var lastUserScrollAt = 0L
+    private var lastFocusedLineId: Int? = null
+    private var lastAutoReturnAt = 0L
+    private companion object {
+        /** Idle floor before the snap is allowed, matching AMLL's resume delay. */
+        const val AUTO_RETURN_IDLE_MS = 500L
+        /** Songs that stay on one line still come back after this long. */
+        const val AUTO_RETURN_FALLBACK_MS = 6_000L
+        const val AUTO_RETURN_COOLDOWN_MS = 400L
+        const val AUTO_RETURN_MIN_DY = 12
+        /** The list's focal point, matching where the player centres the active line. */
+        const val AUTO_RETURN_FOCUS = 0.38f
+    }
+
     private val layout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> requestData() }
     private val attach = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(view: View) { installPreDraw(); requestData() }
@@ -136,6 +151,7 @@ internal class LyricBlurViewSession(
     }
 
     fun scroll(scrollState: Int) {
+        if (scrollState != 0) lastUserScrollAt = SystemClock.uptimeMillis()
         if (scrollState == state.scrollState) return
         state = LyricBlurReducer.reduce(state, LyricBlurEvent.Scroll(epoch, scrollState))
         targetsDirty = true
@@ -247,6 +263,7 @@ internal class LyricBlurViewSession(
         }
         val rv = recycler ?: return
         val now = SystemClock.uptimeMillis()
+        runCatching { autoReturn(rv, now) }
         val running = renderer.render(rv, TabletModeQualifier.isEligible(rv.context), now)
         diagnostics.frame(state, renderer, now, running)
         if (renderer.unavailableBaselines > 0) diagnostics.failure("render-effect:unknown-baseline")
@@ -275,6 +292,38 @@ internal class LyricBlurViewSession(
         state = LyricBlurReducer.reduce(state, LyricBlurEvent.Scroll(epoch, nativeScroll))
         documentDirty = true
     }
+
+    /**
+     * Auto return, modelled on AMLL's lyric player: while the user has scrolled away the list
+     * stays where they left it, then snaps to the current line **when the next line starts**
+     * (with a 500 ms idle floor so it never fights an in-progress gesture). A 6 s fallback
+     * covers songs that sit on one line for a long time.
+     */
+    private fun autoReturn(rv: ViewGroup, now: Long) {
+        if (closed || !autoReturnEnabled()) return
+        val lineId = state.display?.displayedLineIds?.firstOrNull() ?: return
+        val changed = lineId != lastFocusedLineId
+        lastFocusedLineId = lineId
+        if (state.touchActive || state.scrollState != 0) return
+        val idle = now - lastUserScrollAt
+        val due = (changed && idle >= AUTO_RETURN_IDLE_MS) || idle >= AUTO_RETURN_FALLBACK_MS
+        if (!due || now - lastAutoReturnAt < AUTO_RETURN_COOLDOWN_MS) return
+        val target = renderer.viewOfLine(lineId) ?: return
+        val centre = renderer.geometry(target, rv)
+        val focus = rv.paddingTop + (rv.height - rv.paddingTop - rv.paddingBottom) * AUTO_RETURN_FOCUS
+        val dy = (centre - focus).toInt()
+        if (kotlin.math.abs(dy) < AUTO_RETURN_MIN_DY) return
+        lastAutoReturnAt = now
+        runCatching {
+            rv.javaClass
+                .getMethod("smoothScrollBy", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .invoke(rv, 0, dy)
+        }.onFailure { diagnostics.failure("auto-return:no-scroller") }
+    }
+
+    private fun autoReturnEnabled(): Boolean =
+        runCatching { dev.amenhancer.module.config.TargetConfigClient.currentSettings() }
+            .getOrNull()?.lyricAutoReturnEnabled != false
 
     private fun maybeRestore() {
         if (closed || restore != null || state.interaction != LyricBlurInteraction.BROWSING ||
