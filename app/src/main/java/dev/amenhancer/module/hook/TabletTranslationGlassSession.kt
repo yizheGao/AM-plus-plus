@@ -47,6 +47,7 @@ internal class TabletTranslationGlassSession(
     private var menu by mutableStateOf<TabletTranslationMenu?>(null)
     private var settings by mutableStateOf(config.settings())
     private var expanded by mutableStateOf(false)
+    private var morphVisible = false
     private var outsideGesture = false
     private var action: ((TabletTranslationAction) -> Unit)? = null
     private var backDispatcher: OnBackInvokedDispatcher? = null
@@ -92,7 +93,7 @@ internal class TabletTranslationGlassSession(
         source.setCaptureStrip(strip)
         if (source.ready && view.isLaidOut && !view.isLayoutRequested && view.width > 0 &&
             anchor.visibility == View.VISIBLE && (active || anchor.alpha > 0f)) {
-            if (anchor.alpha != 0f) alpha?.set(0f)
+            if (morphVisible && anchor.alpha != 0f) alpha?.set(0f)
             if (anchor.isClickable) clickable?.set(false)
             if (anchor.importantForAccessibility != View.IMPORTANT_FOR_ACCESSIBILITY_NO) {
                 accessibility?.set(View.IMPORTANT_FOR_ACCESSIBILITY_NO)
@@ -152,7 +153,7 @@ internal class TabletTranslationGlassSession(
                     collapse()
                     action?.invoke(state.rows[index].action)
                 }
-            })
+            }, onMorphClosed = { if (!expanded) setMorphVisible(false) })
     }
 
     private fun routeTouch(event: MotionEvent): Boolean? {
@@ -175,6 +176,7 @@ internal class TabletTranslationGlassSession(
 
     private fun expand() {
         if (!active || expanded) return
+        setMorphVisible(true)
         expanded = true
         host?.isClickable = true
         backDispatcher = host?.findOnBackInvokedDispatcher()?.also {
@@ -187,6 +189,18 @@ internal class TabletTranslationGlassSession(
         host?.isClickable = false
         backDispatcher?.unregisterOnBackInvokedCallback(backCallback)
         backDispatcher = null
+    }
+
+    private fun setMorphVisible(visible: Boolean) {
+        if (closed || morphVisible == visible) return
+        morphVisible = visible
+        if (visible) {
+            alpha?.set(0f)
+        } else {
+            alpha?.close()
+            alpha = anchor?.let { view -> OwnedHostProperty({ view.alpha }, view::setAlpha) }
+        }
+        player.invalidate()
     }
 
     private fun rowIcon(context: android.content.Context, iconRes: Int): Drawable? =

@@ -2,12 +2,9 @@ package dev.amenhancer.module.hook.tabletmedia
 
 import android.app.Activity
 import android.content.res.ColorStateList
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Looper
 import android.os.SystemClock
@@ -104,7 +101,7 @@ class TabletComponentStartupTest {
     @Test
     @Config(qualifiers = "w800dp-h480dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun translationMenuAnchorUsesItsOwnStateAndRestoresHostGeometryAndStyle() {
+    fun translationMenuAnchorSharesTheLyricsFooterAndRestoresHostGeometryAndStyle() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val root = FrameLayout(activity)
         val song = FrameLayout(activity)
@@ -123,8 +120,12 @@ class TabletComponentStartupTest {
             mapOf("ic_navbar_translate_24x24" to android.R.color.black))
         val group = FrameLayout(activity).apply { id = ids.getValue("player_controls") }
         song.addView(group, FrameLayout.LayoutParams(dp(360), dp(200)))
+        val footerBackgroundColor = 0xff564372.toInt()
         listOf("play_pause", "previous_rewind", "next_fast_forward", "player_lyrics", "player_queue").forEach { name ->
-            group.addView(ImageView(activity).apply { id = ids.getValue(name) }, FrameLayout.LayoutParams(dp(44), dp(44)))
+            group.addView(ImageView(activity).apply {
+                id = ids.getValue(name)
+                if (name == "player_lyrics") background = ColorDrawable(footerBackgroundColor)
+            }, FrameLayout.LayoutParams(dp(44), dp(44)))
         }
         group.addView(View(activity).apply { id = ids.getValue("seek_bar_controls") }, FrameLayout.LayoutParams(dp(280), dp(40)))
         val viewport = ViewportParams().apply { topMargin = dp(3); bottomMargin = dp(5) }
@@ -164,6 +165,7 @@ class TabletComponentStartupTest {
             background = nativeBackground
             setImageDrawable(nativeImage)
             imageTintList = nativeTint
+            scaleType = ImageView.ScaleType.FIT_END
             setPaddingRelative(dp(8), dp(10), dp(6), dp(2))
             translationX = dp(3).toFloat()
             translationY = dp(5).toFloat()
@@ -182,17 +184,27 @@ class TabletComponentStartupTest {
             }
         }
         fun position(view: View) = IntArray(2).also(view::getLocationInWindow)
-        fun assertPalette(circleColor: Int, iconColor: Int) {
-            val style = button.background as LayerDrawable
-            val bmp = Bitmap.createBitmap(dp(48), dp(48), Bitmap.Config.ARGB_8888)
-            style.setBounds(0, 0, bmp.width, bmp.height)
-            style.draw(Canvas(bmp))
-            assertEquals(Color.TRANSPARENT, bmp.getPixel(dp(5), dp(5)))
-            assertEquals(Color.TRANSPARENT, bmp.getPixel(dp(2), dp(24)))
-            assertEquals(circleColor, bmp.getPixel(dp(6), dp(24)))
-            assertEquals(iconColor, bmp.getPixel(dp(24), dp(24)))
-            assertEquals(dp(42), style.getDrawable(0).bounds.width())
-            assertEquals(dp(26), style.getDrawable(1).bounds.width())
+        fun assertFooter(active: Boolean) {
+            val lyrics = (root.getChildAt(2) as FrameLayout).getChildAt(0)
+            val lyricsPosition = position(lyrics)
+            val buttonPosition = position(button)
+            assertSame(right, button.parent)
+            assertSame(button, components.translationAnchor)
+            assertEquals(dp(44), button.width)
+            assertEquals(dp(44), button.height)
+            assertEquals(lyricsPosition[0] - dp(8), buttonPosition[0] + button.width)
+            assertEquals(lyricsPosition[1], buttonPosition[1])
+            assertEquals(ImageView.ScaleType.CENTER, button.scaleType)
+            assertEquals(footerBackgroundColor, (button.background as ColorDrawable).color)
+            assertNotSame(lyrics.background, button.background)
+            if (active) {
+                val tile = (button.drawable as android.graphics.drawable.BitmapDrawable).bitmap
+                assertEquals(dp(28), tile.width)
+                assertEquals(tile.width, tile.height)
+                assertEquals(Color.TRANSPARENT, tile.getPixel(0, 0))
+                assertEquals(Color.WHITE, tile.getPixel(tile.width / 2, 0))
+            } else assertEquals(Color.BLACK, (button.drawable as ColorDrawable).color)
+            assertEquals(active, button.isSelected)
         }
         fun assertRestored(tint: ColorStateList) {
             assertSame(buttonParams, button.layoutParams)
@@ -204,6 +216,7 @@ class TabletComponentStartupTest {
             assertSame(nativeImage, button.drawable)
             assertSame(nativeBackground, button.background)
             assertEquals(tint, button.imageTintList)
+            assertEquals(ImageView.ScaleType.FIT_END, button.scaleType)
             assertTrue(button.isPaddingRelative)
             assertEquals(listOf(dp(8), dp(10), dp(6), dp(2)),
                 listOf(button.paddingStart, button.paddingTop, button.paddingEnd, button.paddingBottom))
@@ -231,18 +244,12 @@ class TabletComponentStartupTest {
             assertSame(vocalBackground, vocal.background)
             assertSame(vocalParams, vocal.layoutParams)
             assertTrue(vocal.performClick()); assertEquals(1, vocalClicks)
-            assertEquals(dp(48), button.width)
-            assertEquals(dp(48), button.height)
-            val stackedPosition = position(button)
-            val circleInset = (button.height - dp(42)) / 2
+            assertFooter(active = false)
+            val footerPosition = position(button)
             val vocalContentWidth = vocal.width - vocal.paddingLeft - vocal.paddingRight
-            assertEquals(vocalPosition[0] + vocal.width - vocal.paddingRight - vocalContentWidth / 2,
-                stackedPosition[0] + button.width / 2)
-            val visualGap = stackedPosition[1] + circleInset - (vocalPosition[1] + vocal.height - vocal.paddingBottom)
-            assertTrue("Gap between circles: $visualGap px", visualGap in dp(12)..dp(14))
+            assertTrue(vocalPosition[1] + vocal.height < footerPosition[1])
             assertEquals(0, viewport.topMargin)
             assertEquals(reservedPadding, lyricList.paddingRight)
-            assertPalette(0x66000000, Color.WHITE)
             val origin = position(root)
             fun gesture(x: Int, y: Int, vararg actions: Int) {
                 val time = SystemClock.uptimeMillis()
@@ -254,11 +261,10 @@ class TabletComponentStartupTest {
                 shadowOf(Looper.getMainLooper()).idle()
             }
             fun tap(x: Int, y: Int) = gesture(x, y, MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)
-            // The translated touch target wins over the singing control's transparent padding.
-            tap(stackedPosition[0] + button.width / 2, stackedPosition[1] + circleInset + dp(4))
-            tap(stackedPosition[0] + button.width / 2, stackedPosition[1] + button.height / 2)
+            tap(footerPosition[0] + button.width / 2, footerPosition[1] + dp(4))
+            tap(footerPosition[0] + button.width / 2, footerPosition[1] + button.height / 2)
             update()
-            tap(stackedPosition[0] + button.width / 2, stackedPosition[1] + button.height - dp(3))
+            tap(footerPosition[0] + button.width / 2, footerPosition[1] + button.height - dp(3))
             assertEquals(3, menuClicks)
             assertTrue(lyricGestures.isEmpty())
             val scroll = intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP)
@@ -274,18 +280,17 @@ class TabletComponentStartupTest {
             val updatedTint = ColorStateList.valueOf(Color.MAGENTA)
             button.imageTintList = updatedTint
             update()
-            assertPalette(Color.WHITE, 0xff202020.toInt())
+            assertFooter(active = true)
             fragment.vm.selected.value = false
             fragment.vm.pronunciationAvailable.value = true
             fragment.vm.pronunciationSelected.value = true
             update()
-            assertPalette(Color.WHITE, 0xff202020.toInt())
+            assertFooter(active = true)
 
             vocal.visibility = View.GONE
             vocal.layout(0, 0, 0, 0) // Exercise the same empty bounds as a GONE view before its first layout.
             update()
-            assertEquals(stackedPosition[0], position(button)[0])
-            assertEquals(stackedPosition[1], position(button)[1])
+            assertFooter(active = true)
             assertEquals(0, viewport.topMargin)
             assertEquals(reservedPadding, lyricList.paddingRight)
 
@@ -301,19 +306,15 @@ class TabletComponentStartupTest {
             fragment.vm.selected.value = false
             fragment.vm.pronunciationSelected.value = false
             update()
-            assertEquals(stackedPosition[0], position(button)[0])
-            assertEquals(stackedPosition[1], position(button)[1])
             assertEquals(0, viewport.topMargin)
-            assertPalette(0x66000000, Color.WHITE)
+            assertFooter(active = false)
             assertTrue(button.performClick()); assertEquals(4, menuClicks)
 
             // Re-opening after collapse must place the anchor before left-column fast paths return.
             components.update(0f, false, lyricsAvailable = true)
             assertRestored(updatedTint)
             components.update(.25f, false, lyricsAvailable = true)
-            assertEquals(stackedPosition[0], position(button)[0])
-            assertEquals(stackedPosition[1], position(button)[1])
-            assertPalette(0x66000000, Color.WHITE)
+            assertFooter(active = false)
 
             components.close()
             assertRestored(updatedTint)

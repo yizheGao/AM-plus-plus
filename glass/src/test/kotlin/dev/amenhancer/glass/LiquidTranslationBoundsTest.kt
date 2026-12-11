@@ -30,10 +30,23 @@ class LiquidTranslationBoundsTest {
         val touch = IntRect(230, 101, 278, 149)
         val menuSize = LiquidTranslationBounds.menuSize(1f, 3)
         val bounds = checkNotNull(LiquidTranslationBounds.place(touch, viewport, 1f, menuSize))
-        assertEquals(IntRect(100, 104, 275, 230), bounds.menu)
+        assertEquals(IntRect(100, 104, 300, 230), bounds.menu)
         assertTrue(bounds.envelope.left < viewport.left)
         assertTrue(bounds.envelope.bottom > viewport.bottom)
         assertNull(LiquidTranslationBounds.place(touch, IntRect(240, 40, 300, 230), 1f, menuSize))
+    }
+
+    @Test fun opensUpAndKeepsEveryRowInViewFromABottomAnchor() {
+        val viewport = IntRect(0, 0, 1024, 744)
+        val touch = IntRect(94, 690, 142, 738)
+        val bounds = checkNotNull(LiquidTranslationBounds.place(
+            touch, viewport, 1f, LiquidTranslationBounds.menuSize(1f, 3),
+        ))
+        assertEquals(IntRect(97, 693, 139, 735), bounds.circle)
+        assertEquals(IntRect(0, 583, 238, 735), bounds.menu)
+        assertTrue(bounds.menu.contains(IntOffset(100, 605)))
+        assertTrue(bounds.menu.contains(IntOffset(100, 708)))
+        assertFalse(bounds.menu.contains(IntOffset(100, 580)))
     }
 
     @Test fun illuminatedTintLeavesRefractionVisibleAndRecedesAsMenuOpens() {

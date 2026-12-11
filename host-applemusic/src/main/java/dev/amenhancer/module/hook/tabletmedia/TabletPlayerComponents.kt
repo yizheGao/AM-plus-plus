@@ -9,7 +9,6 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import dev.amenhancer.module.ModuleConstants
-import dev.amenhancer.module.hook.TabletLyricVisualPolicy
 import java.util.IdentityHashMap
 import kotlin.math.roundToInt
 
@@ -37,7 +36,6 @@ internal class TabletPlayerComponents(
     private val translations = IdentityHashMap<View, Pair<Float, Float>>()
     private var translationButton: TabletTranslationButton? = null
     val translationAnchor get() = translationButton?.view?.takeIf { it.isShown && it.isEnabled }
-    private var vocalBodyHeight = 0
     private val vocalRestSize get() = dp(36)
     private var closed = false
     private var placed = false
@@ -221,12 +219,7 @@ internal class TabletPlayerComponents(
         }
         rows.lyricViewport(gradients, 0, 0)
         val vocal = find(rightHost, "vocal_ctrl")
-        val translation = find(rightHost, "translations_button")
-        val restVocalWidth = vocal?.let { it.paddingLeft + vocalRestSize + it.paddingRight } ?: 0
-        val translationTouch = dp(TabletLyricVisualPolicy.TRANSLATION_TOUCH_DP)
-        val restTranslationWidth = if (translation == null) 0 else if (vocal == null) translationTouch
-            else vocal.paddingRight + vocalRestSize / 2 + translationTouch / 2
-        val width = maxOf(restVocalWidth, restTranslationWidth)
+        val width = vocal?.let { it.paddingLeft + vocalRestSize + it.paddingRight } ?: 0
         // Use resting bounds even when a native button temporarily hides or stretches during a drag.
         val right = location(gradients).first + gradients.width
         lyricRightClearance = if (width == 0) 0 else
@@ -237,7 +230,7 @@ internal class TabletPlayerComponents(
             (lyricRightClearance - gradients.paddingRight - rowInset).coerceAtLeast(0))
     }
 
-    private fun updateRightTools(visible: Boolean, edge: Int) {
+    private fun updateRightTools(edge: Int) {
         val vocalView = find(rightHost, "vocal_ctrl")
         val vocal = vocalView?.takeIf { it.isShown && it.width > 0 }
         val limits = vocal?.let { find(rightHost, "vocal_ctrl_drag_limits") }
@@ -253,36 +246,26 @@ internal class TabletPlayerComponents(
                 limit.translationY = saved.second + it.translationY - delta.second
             }
         }
-        val translation = (find(rightHost, "translations_button") as? ImageView)
-            ?.takeIf { visible && it.isShown && it.width > 0 }
-        if (translationButton?.view !== translation) restoreTranslationButton()
-        val circleSize = dp(TabletLyricVisualPolicy.TRANSLATION_CIRCLE_DP)
-        if (translation != null && translationButton == null) {
-            val glyph = id("ic_navbar_translate_24x24", "drawable")
-            if (glyph != 0) translationButton = TabletTranslationButton(translation, glyph,
-                dp(TabletLyricVisualPolicy.TRANSLATION_TOUCH_DP), circleSize, dp(TabletLyricVisualPolicy.TRANSLATION_ICON_DP))
-        }
-        val translationControl = translationButton
-        translationControl?.let {
-            it.show(translationActive())
-            if (it.view.width != it.size || it.view.height != it.size) {
-                layoutAt(it.view, it.view.left, it.view.top, it.size, it.size)
-            }
-            val centerX = vocalView?.let { anchor ->
-                // An unmeasured GONE singing control still has padding and a 36dp resting glyph.
-                val width = anchor.width.takeIf { width -> width > 0 }
-                    ?: (vocalRestSize + anchor.paddingLeft + anchor.paddingRight)
-                val contentWidth = (width - anchor.paddingLeft - anchor.paddingRight).coerceAtLeast(0)
-                if (contentWidth > 0) edge - anchor.paddingRight - contentWidth / 2 else edge - width / 2
-            } ?: (edge - it.size / 2)
-            if (vocal != null) vocalBodyHeight = vocal.height - vocal.paddingTop - vocal.paddingBottom
-            val vocalBody = vocalBodyHeight.takeIf { height -> height > 0 } ?: vocalRestSize
-            val translationTop = toolsTop + (vocalView?.paddingTop ?: 0) + vocalBody + dp(13) -
-                (it.size - circleSize) / 2
-            move(it.view, centerX - it.size / 2, translationTop)
-        }
-        translations.keys.toList().filter { it !== vocal && it !== limits && it !== translationControl?.view }
+        translations.keys.toList().filter { it !== vocal && it !== limits && it !== translationButton?.view }
             .forEach(::restoreTranslation)
+    }
+
+    private fun updateTranslationButton(visible: Boolean) {
+        val source = (find(rightHost, "translations_button") as? ImageView)
+            ?.takeIf { visible && it.isShown && lyrics.visibility == View.VISIBLE && lyrics.width > 0 }
+        if (translationButton?.view !== source) restoreTranslationButton()
+        if (source == null) return
+        val button = translationButton ?: run {
+            val glyph = id("ic_navbar_translate_24x24", "drawable")
+            if (glyph == 0) return
+            TabletTranslationButton(source, glyph)
+                .also { translationButton = it }
+        }
+        button.show(lyrics, translationActive())
+        if (source.width != lyrics.width || source.height != lyrics.height)
+            layoutAt(source, source.left, source.top, lyrics.width, lyrics.height)
+        val at = location(lyrics)
+        move(source, at.first - dp(8) - lyrics.width, at.second)
     }
 
     fun update(expansion: Float, transitioning: Boolean, lyricsAvailable: Boolean?) {
@@ -295,7 +278,8 @@ internal class TabletPlayerComponents(
         val gradients = find(rightHost, "recycler_view_gradients")
         root.getLocationInWindow(origin)
         updateLyricViewport(gradients, edge)
-        updateRightTools(visible, edge)
+        updateRightTools(edge)
+        if (placed) updateTranslationButton(visible)
         if (referenceControls()) { volume.visibility = View.INVISIBLE; volume.setPageVisible(false) }
         if (placed && expansion > .001f && expansion < .999f) {
             // Media updates can re-show retained footer views during crossfade.
@@ -358,6 +342,7 @@ internal class TabletPlayerComponents(
             val a = location(nativeLyrics); val b = location(nativeQueue)
             place(lyrics, a.first, footerTop, size, size); place(queue, b.first, footerTop, size, size)
         }
+        updateTranslationButton(visible)
         val progressBounds = progressContent.bounds(progress) ?: return
         val progressAt = location(progressBounds.view)
         val progressLeft = progressAt.first + progressBounds.start

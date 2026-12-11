@@ -74,20 +74,29 @@ data class LiquidTranslationBounds(val touch: IntRect, val circle: IntRect, val 
 
     companion object {
         fun place(touch: IntRect, viewport: IntRect, density: Float, menuSize: IntSize): LiquidTranslationBounds? {
-            val circleSize = (TabletLyricVisualPolicy.TRANSLATION_CIRCLE_DP * density).roundToInt()
+            val circleSize = minOf(touch.width, touch.height,
+                (TabletLyricVisualPolicy.TRANSLATION_CIRCLE_DP * density).roundToInt())
+            if (circleSize <= 0) return null
             val left = touch.left + (touch.width - circleSize) / 2
             val top = touch.top + (touch.height - circleSize) / 2
             val circle = IntRect(left, top, left + circleSize, top + circleSize)
-            val width = minOf(menuSize.width, circle.right - viewport.left)
-            val height = minOf(menuSize.height, viewport.bottom - top)
-            if (circle.right > viewport.right || top < viewport.top || width < circleSize || height < circleSize) return null
-            val menu = IntRect(circle.right - width, top, circle.right, top + height)
+            if (circle.left < viewport.left || circle.right > viewport.right ||
+                circle.top < viewport.top || circle.bottom > viewport.bottom) return null
+            val width = minOf(menuSize.width, viewport.width)
+            val below = viewport.bottom - circle.top
+            val above = circle.bottom - viewport.top
+            val opensUpward = below < menuSize.height && above > below
+            val height = minOf(menuSize.height, if (opensUpward) above else below)
+            if (width < circleSize || height < circleSize) return null
+            val menuLeft = (circle.right - width).coerceIn(viewport.left, viewport.right - width)
+            val menuTop = if (opensUpward) circle.bottom - height else circle.top
+            val menu = IntRect(menuLeft, menuTop, menuLeft + width, menuTop + height)
             // Reserve eject and absorb travel, the axial kicks and the CASDF neck.
             val extraX = ceil(width * .10f + 8f * density).toInt()
             val absorbRight = ceil(width * .25f + 8f * density).toInt()
             val extraTop = ceil(height * .10f + 24f * density).toInt()
             val extraBottom = ceil(height * .10f + 50f * density).toInt()
-            val envelope = IntRect(menu.left - extraX, top - extraTop, menu.right + absorbRight, menu.bottom + extraBottom)
+            val envelope = IntRect(menu.left - extraX, menu.top - extraTop, menu.right + absorbRight, menu.bottom + extraBottom)
             return LiquidTranslationBounds(touch, circle, menu, envelope)
         }
 
@@ -110,6 +119,7 @@ fun LiquidTranslationMenu(
     adaptiveForeground: Boolean,
     onToggle: () -> Unit,
     onSelect: (Int) -> Unit,
+    onMorphClosed: () -> Unit,
 ) {
     val density = LocalDensity.current
     val anchor = bounds.circle.toRect()
@@ -118,6 +128,7 @@ fun LiquidTranslationMenu(
     val motion = remember(anchor, density.density) {
         LiquidMenuMorphMotion().apply { initialize(anchor, menu, radius, density.density) }
     }
+    val latestMorphClosed = rememberUpdatedState(onMorphClosed)
     LaunchedEffect(motion, menu, radius, expanded) {
         motion.updateTarget(menu, radius)
         motion.retarget(expanded)
@@ -129,6 +140,7 @@ fun LiquidTranslationMenu(
                 previous = now
             }
         }
+        if (!expanded) latestMorphClosed.value()
     }
     val isDark = isSystemInDarkTheme()
     val interaction = remember { MutableInteractionSource() }
@@ -180,13 +192,14 @@ fun LiquidTranslationMenu(
         )
     }
     val actionable = expanded && !motion.isRunning && motion.frame.contentProgress == 1f
+    val morphVisible = expanded || motion.isRunning
     Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
         Box(Modifier
             .absoluteOffset { IntOffset(bounds.envelope.left, bounds.envelope.top) }
             .wrapContentSize(AbsoluteAlignment.TopLeft, unbounded = true)
             .size(with(density) { reservedSize.width.toDp() }, with(density) { reservedSize.height.toDp() })
-            .then(material), contentAlignment = AbsoluteAlignment.TopLeft) {
-            if (!actionable) {
+            .then(if (morphVisible) material else Modifier), contentAlignment = AbsoluteAlignment.TopLeft) {
+            if (morphVisible && !actionable) {
                 Box(Modifier.fillMaxSize().clipMorphContent {
                     val frame = motion.frame
                     RoundRect(frame.sourceLobe.translate(-materialOrigin), CornerRadius(frame.sourceRadiusX, frame.sourceRadiusY))
@@ -216,7 +229,7 @@ fun LiquidTranslationMenu(
                         })
                 }
             }
-            if (expanded || motion.isRunning) {
+            if (morphVisible) {
                 Box(Modifier.fillMaxSize().clipMorphContent {
                     val frame = motion.frame
                     RoundRect(frame.bounds.translate(-materialOrigin), CornerRadius(frame.radiusX, frame.radiusY))
