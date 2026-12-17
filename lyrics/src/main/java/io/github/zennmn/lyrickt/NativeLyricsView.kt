@@ -1558,7 +1558,11 @@ open class NativeLyricsView @JvmOverloads constructor(
             floor == null || it >= floor ||
                 (current != null && it > current.scrollToIndex && it in current.playingLineIndices)
         }
-        val emphasized = activeLine != null && current != null && activeLine in current.highlightedLineIndices
+        val timedLine = line?.let { timeline?.lines?.get(it) }
+        val held = hidePassedLyricsEnabled && !browsing && current != null && timedLine != null &&
+            position >= timedLine.originalEnd && position < timedLine.hideAt &&
+            (showingGap?.let { position < interludeLyricHandoff(gapSeekAnchor ?: it.start, !animate) } ?: true)
+        val emphasized = held || (activeLine != null && current != null && activeLine in current.highlightedLineIndices)
         val tail = activeLine != null && current != null && activeLine in current.sweepTailLineIndices
         val background = activeLine != null && current != null && activeLine in current.expandedBackgroundLineIndices
         val foregroundActive = emphasized || tail
@@ -1614,7 +1618,8 @@ open class NativeLyricsView @JvmOverloads constructor(
         }
         // The viewport clips drawing. Crossing its edge must not change a row's opacity
         // or leave it invisible until another presentation event makes it redraw.
-        updateWrapperOpacity(holder, row, foregroundActive, now)
+        val passed = current != null && timedLine != null && position >= timedLine.originalEnd && !held
+        updateWrapperOpacity(holder, row, foregroundActive, passed, now)
         if (positioned && !previewFocus) {
             // Match AMLL's layout instructions. A spring crossing a viewport edge
             // does not change where the row is going or restart its blur transition.
@@ -1684,16 +1689,14 @@ open class NativeLyricsView @JvmOverloads constructor(
         holder: InkHolder,
         row: Row,
         active: Boolean,
+        passed: Boolean,
         now: Long,
     ) {
         val view = holder.itemView as LyricInkView
         val timing = document?.timing
         val lineIndex = row.line
-        val end = lineIndex?.let { timeline?.lines?.get(it)?.originalEnd }
         val target = when {
-            // A group's original end includes attached backing vocals, even if focus has moved on.
-            hidePassedLyricsEnabled && !browsing && timing != "None" && snapshot != null &&
-                end != null && position >= end -> 0f
+            hidePassedLyricsEnabled && !browsing && timing != "None" && passed -> 0f
             // The sweep palette handles the entire Word row's emphasis transition.
             timing == "Word" -> 1f
             hidePassedLyricsEnabled && browsing && lineIndex != null && timing == "Line" -> .85f

@@ -24,6 +24,7 @@ internal class LyricTimeline private constructor(private val compiled: Compiled)
         val backgroundEnd: Long,
         val originalBegin: Long,
         val originalEnd: Long,
+        val hideAt: Long = originalEnd,
         val entryAt: Long,
         val activeEnd: Long,
         val sweepTailEnd: Long,
@@ -62,6 +63,7 @@ internal class LyricTimeline private constructor(private val compiled: Compiled)
         val line: Line,
         var entryAt: Long = line.originalBegin,
         var activeEnd: Long = line.originalEnd,
+        var hideAt: Long = line.originalEnd,
     ) {
         val songIndex: Int get() = line.songIndex
         val originalBegin: Long get() = line.originalBegin
@@ -428,12 +430,13 @@ internal class LyricTimeline private constructor(private val compiled: Compiled)
             }
             cleanUnintentionalOverlaps(drafts)
             advanceVisualEntries(drafts)
+            val interludes = resolveGaps(drafts)
             val playback = drafts.map { draft ->
                 val activeEnd = if (song.timing == "Word") draft.originalEnd else draft.activeEnd
-                draft.line.copy(entryAt = draft.entryAt, activeEnd = activeEnd)
+                draft.line.copy(entryAt = draft.entryAt, activeEnd = activeEnd, hideAt = draft.hideAt)
             }
             return Compiled(if (usePlaybackOrder) playback else playback.sortedBy { it.songIndex },
-                playback, calculateInterludes(drafts))
+                playback, interludes)
         }
 
         private fun measureLine(index: Int, line: LyricLine): Line {
@@ -539,18 +542,22 @@ internal class LyricTimeline private constructor(private val compiled: Compiled)
             }
         }
 
-        private fun calculateInterludes(drafts: List<DraftLine>): List<Interlude> {
+        private fun resolveGaps(drafts: List<DraftLine>): List<Interlude> {
             if (drafts.isEmpty()) return emptyList()
             val result = ArrayList<Interlude>()
-            var coveredUntil = 0L
+            var lastVoice: DraftLine? = null
             var previousIndex = -1
             for (line in drafts) {
+                // The last voice to finish can belong to an earlier row in a duet.
+                // Hold just that row through silence, without extending any sung word.
+                val coveredUntil = lastVoice?.originalEnd ?: 0L
+                if (line.entryAt > coveredUntil) lastVoice?.hideAt = line.entryAt
                 val gap = line.originalBegin - coveredUntil
                 if (gap >= INTERLUDE_MINIMUM) {
                     val end = if (line.line.backgroundAbove) line.entryAt else line.originalBegin
                     result += Interlude(previousIndex, line.songIndex, coveredUntil, end)
                 }
-                coveredUntil = maxOf(coveredUntil, line.originalEnd)
+                if (line.originalEnd >= coveredUntil) lastVoice = line
                 previousIndex = line.songIndex
             }
             return result

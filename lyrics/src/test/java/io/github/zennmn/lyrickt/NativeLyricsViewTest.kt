@@ -963,6 +963,87 @@ class NativeLyricsViewTest {
     }
 
     @Test
+    fun passedLyricsYieldAtVisualEntryAcrossFastAndSparseLines() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { host ->
+            val view = host.get().lyricsViewport()
+            view.setLightweightMode(true)
+            val lines = listOf(
+                LyricLine(78_000, 80_000, LyricVoice("held")),
+                LyricLine(82_000, 82_400, LyricVoice("quick")),
+                LyricLine(82_500, 83_000, LyricVoice("next")),
+                LyricLine(89_000, 90_000, LyricVoice("after a rest")),
+            )
+            view.setSong(LyricSong(timing = "Line", lines = lines), 79_900)
+            view.layoutForTest()
+
+            fun checkAt(time: Long, index: Int, seek: Boolean = false) {
+                view.syncPlayback(time, playing = false, discontinuity = seek)
+                view.layoutForTest()
+                assertEquals(index, view.focusedAdapterPositionForTest())
+                assertEquals(.85f, view.row(index).wrapperOpacity, 0f)
+                if (index > 0) assertEquals(0f, view.row(index - 1).wrapperOpacity, 0f)
+            }
+            checkAt(81_399, 0)
+            checkAt(81_400, 1)
+            checkAt(82_400, 2)
+            checkAt(88_399, 2)
+            checkAt(88_400, 3)
+            checkAt(81_000, 0, seek = true)
+        }
+    }
+
+    @Test
+    fun onlyTheLastVoiceToFinishStaysVisibleThroughARest() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { host ->
+            val view = host.get().lyricsViewport()
+            view.setLightweightMode(true)
+            val lines = listOf(
+                LyricLine(0, 5_000, LyricVoice("lead")),
+                LyricLine(2_000, 3_000, LyricVoice("short reply")),
+                LyricLine(8_000, 9_000, LyricVoice("next")),
+            )
+            view.setSong(LyricSong(timing = "Word", lines = lines), 6_000)
+            view.layoutForTest()
+            assertEquals(1f, view.row().wrapperOpacity, 0f)
+            assertEquals(0f, view.row(1).wrapperOpacity, 0f)
+            view.syncPlayback(7_400, playing = false)
+            view.layoutForTest()
+            assertEquals(0f, view.row().wrapperOpacity, 0f)
+            assertEquals(1f, view.row(2).wrapperOpacity, 0f)
+        }
+    }
+
+    @Test
+    fun interludeKeepsThePreviousLyricUntilDotsAppearOrALateSeekSkipsThem() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { host ->
+            val view = host.get().lyricsViewport()
+            val lines = listOf(
+                LyricLine(0, 2_000, LyricVoice("previous")),
+                LyricLine(12_000, 14_000, LyricVoice("next")),
+            )
+            view.setSong(LyricSong(timing = "Line", lines = lines), 2_000)
+            view.layoutForTest()
+            view.syncPlayback(2_450, playing = false)
+            view.layoutForTest()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+            assertEquals(.85f, view.row().wrapperOpacity, 0f)
+            view.syncPlayback(3_500, playing = false)
+            view.layoutForTest()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+            assertEquals(0f, view.row().wrapperOpacity, 0f)
+
+            view.setLightweightMode(true)
+            view.syncPlayback(10_500, playing = false, discontinuity = true)
+            view.layoutForTest()
+            assertEquals(.85f, view.row().wrapperOpacity, 0f)
+            view.syncPlayback(11_400, playing = false)
+            view.layoutForTest()
+            assertEquals(0f, view.row().wrapperOpacity, 0f)
+            assertEquals(.85f, view.row(1).wrapperOpacity, 0f)
+        }
+    }
+
+    @Test
     fun lastLineFadesOutAfterBackingVocalAndReturnsAfterSeekingBack() {
         Robolectric.buildActivity(Activity::class.java).setup().use { host ->
             val view = host.get().lyricsViewport()

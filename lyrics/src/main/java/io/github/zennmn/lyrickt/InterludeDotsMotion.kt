@@ -21,6 +21,11 @@ private const val DOT_ENTER_FADE_MS = 750L
 private const val DOT_ENTER_STAGGER_MS = 80L
 private const val DOT_ENTER_TOTAL_MS =
     (DOT_COUNT - 1) * DOT_ENTER_STAGGER_MS + DOT_ENTER_FADE_MS
+
+// The dots start transparent. Let the first dot brighten before fading the lyric.
+internal fun interludeLyricHandoff(anchorMs: Long, reduceMotion: Boolean): Long =
+    if (reduceMotion) anchorMs else anchorMs + ENTER_HOLD_MS + DOT_ENTER_FADE_MS / 2
+
 private const val BREATHE_BASE_PERIOD_MS = 4_000.0
 private const val FALLBACK_HOLD_MS = 3_000L
 private const val BREATHE_MAX_SCALE = 1.25f
