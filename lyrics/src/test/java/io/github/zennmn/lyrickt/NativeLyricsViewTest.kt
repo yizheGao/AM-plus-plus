@@ -81,6 +81,69 @@ class NativeLyricsViewTest {
     }
 
     @Test
+    fun resumingLivePlaybackKeepsRowScaleAndAbsorbsAnEarlyPositionSpike() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { host ->
+            val view = host.get().lyricsViewport()
+            var source: Long? = 1_750L
+            view.playbackPositionReader = { source }
+            view.setSong(longSong(), 1_750L)
+            view.layoutForTest()
+            view.syncPlayback(1_750L, playing = true)
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+            view.runSingleFrameForTest()
+            val next = view.row(1)
+            val scale = next.scaleAt(SystemClock.uptimeMillis())
+            view.resetFrameWorkCountersForTest()
+            view.syncPlayback(1_750L, playing = false)
+            view.runSingleFrameForTest()
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+            view.runSingleFrameForTest()
+            assertEquals(scale, next.scaleAt(SystemClock.uptimeMillis()), .001f)
+            source = 2_050L
+            view.syncPlayback(2_050L, playing = true)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(16))
+            view.runSingleFrameForTest()
+            assertTrue(view.row().position in 1_751L..1_775L)
+            assertEquals(0, view.focusedAdapterPositionForTest())
+            assertEquals(0L, view.frameWorkCountersForTest().presentationCommits)
+            source = 1_782L
+            ShadowSystemClock.advanceBy(Duration.ofMillis(16))
+            view.runSingleFrameForTest()
+            assertEquals(1_782L, view.row().position)
+        }
+    }
+
+    @Test
+    fun resumeCatchUpFollowsLiveAudioAndExplicitSeeksOverrideIt() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { host ->
+            val view = host.get().lyricsViewport()
+            var source: Long? = 500L
+            view.playbackPositionReader = { source }
+            view.setSong(longSong(), 500L)
+            view.layoutForTest()
+            view.syncPlayback(500L, playing = true)
+            source = null
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            view.runSingleFrameForTest()
+            assertEquals(500L, view.row().position)
+            repeat(32) { frame ->
+                source = 600L + 16L * frame
+                val before = view.row().position
+                ShadowSystemClock.advanceBy(Duration.ofMillis(16))
+                view.runSingleFrameForTest()
+                assertTrue(view.row().position - before in 1L..21L)
+            }
+            assertEquals(1_096L, view.row().position)
+            view.syncPlayback(1_096L, playing = false)
+            view.runSingleFrameForTest()
+            view.syncPlayback(1_096L, playing = true)
+            view.syncPlayback(1_400L, playing = true, discontinuity = true)
+            view.runSingleFrameForTest()
+            assertEquals(1_400L, view.row().position)
+        }
+    }
+
+    @Test
     fun anAuthoritativePositionReaderHoldsDuringAStallAndUsesTheNextReading() {
         Robolectric.buildActivity(Activity::class.java).setup().use { host ->
             val view = NativeLyricsView(host.get())

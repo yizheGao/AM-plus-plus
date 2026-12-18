@@ -262,6 +262,7 @@ open class NativeLyricsView @JvmOverloads constructor(
     /** Read the current media position while playing. A null result holds the displayed position. */
     var playbackPositionReader: (() -> Long?)? = null
     private var playbackSampleMs = 0L
+    private var resumeFrameAt: Long? = null
 
     private var document: LyricSong? = null
     private var displayLines = emptyList<LyricLine>()
@@ -420,6 +421,7 @@ open class NativeLyricsView @JvmOverloads constructor(
         finishMoves()
         clock.reset()
         playbackSampleMs = 0L
+        resumeFrameAt = null
         hasClock = false
         this.playing = false
         stopBrowsing()
@@ -681,6 +683,11 @@ open class NativeLyricsView @JvmOverloads constructor(
     private fun receivePosition(positionMs: Long, playing: Boolean, discontinuity: Boolean) {
         val first = !hasClock
         val now = SystemClock.uptimeMillis()
+        if (!playing || discontinuity || first || seekPreview != null || playbackPositionReader == null) {
+            resumeFrameAt = null
+        } else if (!this.playing && snapshot != null) {
+            resumeFrameAt = now
+        }
         clock.sync(positionMs, playing, now, discontinuity, allowBackwardCorrection)
         playbackSampleMs = positionMs
         this.playing = playing
@@ -693,6 +700,20 @@ open class NativeLyricsView @JvmOverloads constructor(
             stopScroll()
         }
         scheduleFrame()
+    }
+
+    // A decoder can briefly publish a position ahead of the paused frame. Limit
+    // catch-up to 1.25x until the displayed cursor reaches the live reading.
+    private fun resumedPosition(read: Long?, now: Long): Long {
+        val previousFrame = resumeFrameAt ?: return maxOf(position, read ?: position)
+        val elapsed = (now - previousFrame).coerceAtLeast(0L)
+        resumeFrameAt = now
+        if (read == null || read <= position) return position
+        val delta = read - position
+        val step = elapsed + elapsed / 4
+        if (delta > step && delta <= 500L) return position + step
+        resumeFrameAt = null
+        return read
     }
 
     private fun applyDocument(value: PreparedSong?) {
@@ -806,15 +827,21 @@ open class NativeLyricsView @JvmOverloads constructor(
         val resumeBrowse = !keepBrowse && browsing && browseReturnAt != 0L && now >= browseReturnAt
         if (engine != null && document?.timing != "None" && (seekPreview != null || hasClock)) {
             val forceClockRebase = clearClockDispatchForNextFrame
+            if (resetTime || forceClockRebase || seekPreview != null) resumeFrameAt = null
             val time = seekPreview ?: run {
                 val floor = seekConfirmationFloor
                 val rebase = resetTime || forceClockRebase
                 val reader = playbackPositionReader
                 val sample = if (reader == null) {
                     clock.position(now, if (rebase || floor != null) Long.MIN_VALUE else position)
+                } else if (rebase) {
+                    playbackSampleMs.coerceAtLeast(0L)
+                } else if (floor != null) {
+                    if (playing) reader() ?: position else playbackSampleMs
+                } else if (playing) {
+                    resumedPosition(reader(), now)
                 } else {
-                    val read = if (playing && !rebase) reader() ?: position else playbackSampleMs
-                    if (rebase || floor != null) read.coerceAtLeast(0L) else maxOf(read, position)
+                    maxOf(playbackSampleMs, position)
                 }
                 if (floor == null) sample else {
                     if (sample >= floor) seekConfirmationFloor = null
@@ -1580,10 +1607,9 @@ open class NativeLyricsView @JvmOverloads constructor(
         val reduced = !animate
         val mediaActive = foregroundActive || background
         val mediaPositionChanged = view.position != position
-        // A seek can make the player briefly report buffering. Keep the visual play
-        // intent from the click so unrelated rows do not retarget their scale in both
-        // directions while the media cursor is intentionally held at the preview.
-        val presentationPlaying = this.presentationPlaying
+        // With a live player clock, pausing freezes the sweep. Keep the same
+        // resting scale so resuming doesn't restart springs on the entire viewport.
+        val presentationPlaying = playbackPositionReader != null || this.presentationPlaying
         view.reduceMotion = reduced
         val deferBackingSlide = move?.stagger == true && line != null &&
             timeline?.lines?.getOrNull(line)?.hasBackground == true
